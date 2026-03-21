@@ -1,0 +1,7 @@
+streamlit==1.44.1
+pandas==2.2.3
+python-dotenv==1.0.1
+gspread==6.1.2
+google-auth==2.38.0
+python-jobspy==1.1.78
+google-generativeai==0.8.4
