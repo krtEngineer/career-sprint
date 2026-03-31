@@ -27,3 +27,8 @@ htmlcov/
 # Streamlit and local runtime
 .streamlit/secrets.toml
 logs/
+
+# Diagrams
+*.drawio
+*.png
+*.svg
