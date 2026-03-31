@@ -30,7 +30,11 @@ def load_config() -> AppConfig:
     if not worksheet:
         raise ConfigError("GOOGLE_SHEETS_WORKSHEET is required.")
 
-    default_limit = int(os.getenv("JOB_SEARCH_LIMIT", "25"))
+    try:
+        default_limit = int(os.getenv("JOB_SEARCH_LIMIT", "25"))
+    except ValueError as exc:
+        raise ConfigError("JOB_SEARCH_LIMIT must be a valid integer.") from exc
+
     if default_limit < 1:
         raise ConfigError("JOB_SEARCH_LIMIT must be >= 1.")
 

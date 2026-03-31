@@ -7,8 +7,10 @@ logger = logging.getLogger(__name__)
 
 try:
     from jobspy import scrape_jobs
-except Exception:  # pragma: no cover - import guard for local setup differences
+    _jobspy_import_error = None
+except Exception as exc:  # pragma: no cover - import guard for local setup differences
     scrape_jobs = None
+    _jobspy_import_error = exc
 
 
 class ScrapingEngine:
@@ -18,7 +20,7 @@ class ScrapingEngine:
             return []
 
         if scrape_jobs is None:
-            logger.exception("python-jobspy import failed; returning empty results.")
+            logger.error("python-jobspy import failed; returning empty results: %s", _jobspy_import_error)
             return []
 
         try:

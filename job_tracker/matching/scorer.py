@@ -38,10 +38,15 @@ class MatchingService:
             f"Resume:\n{resume_text}\n\nJob Description:\n{job_description}"
         )
         response = model.generate_content(prompt)
-        payload = json.loads(response.text)
-        score = int(payload.get("score", 0))
+        payload = _safe_json_load(getattr(response, "text", ""))
+        try:
+            score = int(payload.get("score", 0))
+        except (TypeError, ValueError):
+            score = 0
         score = max(0, min(100, score))
         missing_keywords = payload.get("missing_keywords", [])
+        if not isinstance(missing_keywords, list):
+            missing_keywords = []
         rationale = str(payload.get("rationale", "Scored by Gemini model."))
         return MatchResult(score=score, missing_keywords=missing_keywords, rationale=rationale)
 
@@ -64,3 +69,16 @@ class MatchingService:
 def _tokenize(text: str) -> set[str]:
     words = re.findall(r"[a-zA-Z0-9+#]{2,}", text.lower())
     return set(words)
+
+
+def _safe_json_load(raw_text: str) -> dict:
+    cleaned = raw_text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        logger.warning("Gemini returned non-JSON payload; falling back to default schema.")
+        return {"score": 0, "missing_keywords": [], "rationale": "Gemini output was not valid JSON."}
