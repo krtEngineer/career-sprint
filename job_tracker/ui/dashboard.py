@@ -1,6 +1,6 @@
 import logging
 import math
-from datetime import date
+from datetime import date, datetime
 
 import pandas as pd
 import streamlit as st
@@ -23,12 +23,32 @@ PAGE_SIZE = 10
 REMOTE_FILTER_OPTIONS = ["All jobs", "Remote only", "Exclude remote jobs"]
 LOCATION_SORT_OPTIONS = ["Best match", "Location A-Z", "Location Z-A"]
 LOCATION_OPTIONS = ["Remote", "United States", "India", "United Kingdom", "Custom"]
+JOBS_DISPLAY_COLUMNS = {
+    "title": "Job Title",
+    "company": "Company",
+    "location": "Location",
+    "source": "Source",
+    "match_pct": "Match Percentage",
+    "missing_keywords": "Missing Keywords",
+    "link": "Job Link",
+}
+TRACKER_DISPLAY_COLUMNS = {
+    "date_added": "Date Added",
+    "title": "Job Title",
+    "company": "Company",
+    "match_pct": "Match Percentage",
+    "status": "Application Status",
+    "method": "Application Method",
+    "source": "Source",
+    "link": "Job Link",
+    "notes": "Notes",
+}
 
 
 def run_dashboard() -> None:
     st.set_page_config(page_title="CareerSprint", page_icon="🚀", layout="wide")
     _apply_minimal_streamlit_chrome()
-    st.title("CareerSprint")
+    st.title("Career Sprint")
     st.caption("Turn your resume into ranked job matches and track every application in one place.")
 
     try:
@@ -71,39 +91,43 @@ def run_dashboard() -> None:
         if credentials
         else None
     )
-    load_resume_clicked = False
-    use_sheet_clicked = False
-    create_sheet_clicked = False
-    disconnect_clicked = False
 
-    with st.sidebar:
-        st.header("Google Access")
-        if credentials:
-            st.success("Connected to Google")
-        else:
-            st.warning("Google access required for resume + tracker sync.")
-            st.link_button("Grant Google Docs + Sheets access", auth_url, use_container_width=True)
-            if oauth_error_message:
-                st.caption(oauth_error_message)
+    if credentials:
+        status_col, action_col = st.columns([5, 1])
+        status_col.success("Google account connected")
+        if action_col.button("Disconnect", use_container_width=True):
+            _disconnect_google_session()
+            st.rerun()
+    elif oauth_error_message:
+        st.warning(oauth_error_message)
 
-        resume_doc_input = st.text_input(
-            "Resume Google Doc URL or id",
-            value=st.session_state.get("resume_doc_input", ""),
-            key="resume_doc_input",
-        )
-        load_resume_clicked = st.button("Load resume from Google Docs", use_container_width=True)
+    st.markdown(
+        f"🔒 Google Docs access loads your resume, and Sheets access lets you track selected jobs. [Grant Access]({auth_url})."
+    )
+    _render_selected_file_controls(is_connected=bool(credentials))
+    _render_integration_setup_guide(is_connected=bool(credentials))
 
-        sheet_input = st.text_input(
-            "Tracker Google Sheet URL or id (optional)",
-            value=st.session_state.get("sheet_input", ""),
-            key="sheet_input",
-        )
-        use_sheet_clicked = st.button("Use this tracker sheet", use_container_width=True)
-        create_sheet_clicked = st.button("Create a new tracker sheet", use_container_width=True)
-        disconnect_clicked = st.button("Disconnect Google", use_container_width=True, disabled=not credentials)
+    active_view = _resolve_active_view()
+    _render_view_switcher(active_view)
 
-        st.divider()
-        st.header("Search Preferences")
+    if active_view == "Jobs":
+        if not credentials:
+            _render_matched_jobs_section(
+                sheets_repo=sheets_repo,
+                is_connected=False,
+            )
+            return
+
+        selected_doc_id = st.session_state.get("selected_resume_doc_id", "")
+        selected_sheet_id = st.session_state.get("selected_tracker_sheet_id", "")
+        if not selected_doc_id or not selected_sheet_id:
+            st.warning("Select both a Resume Doc and Tracker Sheet above before continuing.")
+            _render_matched_jobs_section(
+                sheets_repo=sheets_repo,
+                is_connected=False,
+            )
+            return
+
         st.session_state["search_query"] = st.text_input(
             "Job title",
             value=st.session_state.get("search_query", config.default_query),
@@ -117,19 +141,16 @@ def run_dashboard() -> None:
             value=st.session_state.get("search_limit", config.default_limit),
             step=5,
         )
-        run_search = st.button("Find matched jobs", use_container_width=True)
 
-    if disconnect_clicked:
-        _disconnect_google_session()
-        st.rerun()
+        load_col, search_col, refresh_col = st.columns(3)
+        load_resume_clicked = load_col.button("Load resume from selected Doc", use_container_width=True)
+        run_search = search_col.button("Find matched jobs", use_container_width=True)
+        refresh_jobs = refresh_col.button("Refresh jobs", use_container_width=True)
+        st.caption("Need the latest postings? Click **Refresh jobs** to re-run the search.")
 
-    if load_resume_clicked:
-        if not credentials or not docs_repo:
-            st.warning("Grant Google access before loading your resume.")
-        else:
+        if load_resume_clicked:
             try:
-                document_id = extract_document_id(resume_doc_input)
-                resume_text = docs_repo.fetch_document_text(document_id)
+                resume_text = docs_repo.fetch_document_text(selected_doc_id) if docs_repo else ""
                 if not resume_text.strip():
                     st.warning("The Google Doc is readable but currently empty.")
                 else:
@@ -141,50 +162,33 @@ def run_dashboard() -> None:
                 logger.exception("Failed to load resume from Google Docs: %s", exc)
                 st.error("Could not load resume from Google Docs. Check access and document URL.")
 
-    if use_sheet_clicked:
-        if not credentials or not sheets_repo:
-            st.warning("Grant Google access before connecting a tracker sheet.")
+        resume_text = st.session_state.get("resume_text", "")
+        if resume_text:
+            st.success("Resume is loaded and ready for matching.")
         else:
-            try:
-                spreadsheet_id = extract_spreadsheet_id(sheet_input)
-                sheets_repo.use_spreadsheet(spreadsheet_id)
-                st.session_state["tracker_sheet_id"] = spreadsheet_id
-                st.success("Tracker sheet connected.")
-            except Exception as exc:
-                logger.exception("Failed to use provided tracker sheet: %s", exc)
-                st.error("Could not access the provided Google Sheet.")
+            st.info("Load your resume to start matching jobs.")
 
-    if create_sheet_clicked:
-        if not credentials or not sheets_repo:
-            st.warning("Grant Google access before creating a tracker sheet.")
-        else:
-            try:
-                spreadsheet_id = sheets_repo.create_tracker_spreadsheet()
-                st.session_state["tracker_sheet_id"] = spreadsheet_id
-                st.success("Created a new tracker sheet in your Google account.")
-            except Exception as exc:
-                logger.exception("Failed to create tracker sheet: %s", exc)
-                st.error("Could not create a new tracker sheet with current permissions.")
+        query = st.session_state.get("search_query", config.default_query)
+        limit = st.session_state.get("search_limit", config.default_limit)
+        if run_search or refresh_jobs:
+            if not resume_text.strip():
+                st.warning("Please load your resume from Google Docs before searching.")
+            else:
+                _search_and_store_matches(
+                    scraper=scraper,
+                    matcher=matcher,
+                    query=query,
+                    location=location_choice,
+                    limit=limit,
+                    resume_text=resume_text,
+                )
+                st.session_state["auto_search_done"] = True
 
-    active_sheet_id = st.session_state.get("tracker_sheet_id")
-    if active_sheet_id and sheets_repo:
-        sheets_repo.use_spreadsheet(active_sheet_id)
-        st.info(f"Active tracker sheet: {sheets_repo.spreadsheet_url()}")
-
-    resume_text = st.session_state.get("resume_text", "")
-    if resume_text:
-        st.success("Resume is loaded and ready for matching.")
-    else:
-        st.warning("Load your resume from Google Docs to start matching jobs.")
-
-    query = st.session_state.get("search_query", config.default_query)
-    limit = st.session_state.get("search_limit", config.default_limit)
-    if run_search:
-        if not credentials:
-            st.warning("Grant Google access to view matched jobs.")
-        elif not resume_text.strip():
-            st.warning("Please load your resume from Google Docs before searching.")
-        else:
+        if (
+            resume_text.strip()
+            and not st.session_state.get("matched_rows")
+            and not st.session_state.get("auto_search_done")
+        ):
             _search_and_store_matches(
                 scraper=scraper,
                 matcher=matcher,
@@ -195,31 +199,38 @@ def run_dashboard() -> None:
             )
             st.session_state["auto_search_done"] = True
 
-    if (
-        credentials
-        and resume_text.strip()
-        and not st.session_state.get("matched_rows")
-        and not st.session_state.get("auto_search_done")
-    ):
-        _search_and_store_matches(
-            scraper=scraper,
-            matcher=matcher,
-            query=query,
-            location=location_choice,
-            limit=limit,
-            resume_text=resume_text,
+        st.caption(f"Last job fetch: {_format_last_run(st.session_state.get('last_job_fetch_at'))}")
+        _render_matched_jobs_section(
+            sheets_repo=sheets_repo,
+            is_connected=True,
         )
-        st.session_state["auto_search_done"] = True
+        return
 
-    _render_matched_jobs_section(
-        sheets_repo=sheets_repo,
-        is_connected=bool(credentials),
-        auth_url=auth_url,
-    )
+    if not credentials:
+        _render_tracker_section(
+            sheets_repo=sheets_repo,
+            is_connected=False,
+        )
+        return
+
+    selected_sheet_id = st.session_state.get("selected_tracker_sheet_id", "")
+    if not selected_sheet_id:
+        st.warning("Select a Tracker Sheet above before opening Tracker view.")
+        _render_tracker_section(
+            sheets_repo=sheets_repo,
+            is_connected=False,
+        )
+        return
+
+    st.session_state["tracker_sheet_id"] = selected_sheet_id
+    active_sheet_id = selected_sheet_id
+    if active_sheet_id and sheets_repo:
+        sheets_repo.use_spreadsheet(active_sheet_id)
+        st.info(f"Active tracker sheet: {sheets_repo.spreadsheet_url()}")
+
     _render_tracker_section(
         sheets_repo=sheets_repo,
-        is_connected=bool(credentials),
-        auth_url=auth_url,
+        is_connected=True,
     )
 
 
@@ -227,9 +238,29 @@ def _apply_minimal_streamlit_chrome() -> None:
     st.markdown(
         """
         <style>
+        .stApp {
+            background: linear-gradient(180deg, #f4f7fc 0%, #ecf3ff 100%);
+        }
+        .block-container {
+            padding-top: 1.2rem !important;
+            padding-bottom: 1.2rem !important;
+        }
         #MainMenu {visibility: hidden;}
         footer {visibility: hidden;}
         [data-testid="stToolbar"] {display: none !important;}
+        div.stButton > button {
+            background-color: #1e40af;
+            color: white;
+            border: 1px solid #1e3a8a;
+            border-radius: 8px;
+        }
+        div.stButton > button:hover {
+            background-color: #1e3a8a;
+            color: white;
+        }
+        [data-testid="stMarkdownContainer"] a {
+            color: #1d4ed8;
+        }
         </style>
         """,
         unsafe_allow_html=True,
@@ -252,6 +283,99 @@ def _initialize_state(default_query: str, default_location: str, default_limit: 
     st.session_state.setdefault("matched_rows", [])
     st.session_state.setdefault("tracker_sheet_id", "")
     st.session_state.setdefault("auto_search_done", False)
+    st.session_state.setdefault("last_job_fetch_at", "")
+    st.session_state.setdefault("selected_resume_doc_id", "")
+    st.session_state.setdefault("selected_tracker_sheet_id", "")
+
+
+def _resolve_active_view() -> str:
+    view = str(st.query_params.get("view", "jobs")).strip().lower()
+    if view not in {"jobs", "tracker"}:
+        view = "jobs"
+    return "Jobs" if view == "jobs" else "Tracker"
+
+
+def _render_view_switcher(active_view: str) -> None:
+    jobs_style = (
+        "font-weight:800;font-size:1.25rem;color:#1d4ed8;"
+        if active_view == "Jobs"
+        else "font-weight:650;font-size:1.25rem;color:#1e3a8a;"
+    )
+    tracker_style = (
+        "font-weight:800;font-size:1.25rem;color:#1d4ed8;"
+        if active_view == "Tracker"
+        else "font-weight:650;font-size:1.25rem;color:#1e3a8a;"
+    )
+    st.markdown(
+        (
+            f"<div style='margin-bottom:0.5rem'>"
+            f"<a href='?view=jobs' style='text-decoration:none;{jobs_style}'>Jobs</a>"
+            f" <span style='color:#475569;'>|</span> "
+            f"<a href='?view=tracker' style='text-decoration:none;{tracker_style}'>Tracker</a>"
+            f"</div>"
+        ),
+        unsafe_allow_html=True,
+    )
+
+
+def _format_last_run(last_run: str) -> str:
+    if not last_run:
+        return "Never"
+    return last_run
+
+
+def _render_selected_file_controls(is_connected: bool) -> None:
+    col_doc, col_sheet, col_action = st.columns([2.2, 2.2, 1.2])
+    doc_input = col_doc.text_input(
+        "Resume Google Doc URL or id",
+        value=st.session_state.get("resume_doc_input", ""),
+        key="resume_doc_input",
+    )
+    sheet_input = col_sheet.text_input(
+        "Tracker Google Sheet URL or id",
+        value=st.session_state.get("sheet_input", ""),
+        key="sheet_input",
+    )
+    save_label = "Save selected files" if is_connected else "Set files for access"
+    save_clicked = col_action.button(save_label, use_container_width=True)
+
+    if save_clicked:
+        try:
+            selected_doc_id = extract_document_id(doc_input)
+            selected_sheet_id = extract_spreadsheet_id(sheet_input)
+            st.session_state["selected_resume_doc_id"] = selected_doc_id
+            st.session_state["selected_tracker_sheet_id"] = selected_sheet_id
+            st.session_state["tracker_sheet_id"] = selected_sheet_id
+            st.success("Selected files saved. The app will use only these file IDs.")
+        except Exception as exc:
+            logger.exception("Failed to parse selected Google file references: %s", exc)
+            st.error("Provide valid Google Doc and Sheet URLs (or IDs).")
+
+    selected_doc_id = st.session_state.get("selected_resume_doc_id", "")
+    selected_sheet_id = st.session_state.get("selected_tracker_sheet_id", "")
+    if selected_doc_id and selected_sheet_id:
+        st.caption(f"Using Resume Doc ID `{selected_doc_id}` and Tracker Sheet ID `{selected_sheet_id}`.")
+    else:
+        st.caption("Select one specific Resume Doc and one specific Tracker Sheet, then grant access.")
+
+
+def _render_integration_setup_guide(is_connected: bool) -> None:
+    has_doc = bool(st.session_state.get("selected_resume_doc_id", ""))
+    has_sheet = bool(st.session_state.get("selected_tracker_sheet_id", ""))
+
+    status_doc = "✅" if has_doc else "⬜"
+    status_sheet = "✅" if has_sheet else "⬜"
+    status_access = "✅" if is_connected else "⬜"
+
+    st.markdown(
+        (
+            "**Integration Setup**\n\n"
+            f"{status_doc} 1. Set one Resume Google Doc URL/id.\n\n"
+            f"{status_sheet} 2. Set one Tracker Google Sheet URL/id.\n\n"
+            f"{status_access} 3. Click **Grant Access** and approve Docs + Sheets permissions.\n\n"
+            "4. Go to **Jobs** and click **Load resume from selected Doc**, then **Find matched jobs**."
+        )
+    )
 
 
 def _build_google_connect_link(oauth_config: GoogleOAuthConfig) -> str:
@@ -322,6 +446,7 @@ def _search_and_store_matches(
     limit: int,
     resume_text: str,
 ) -> None:
+    st.session_state["last_job_fetch_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     with st.spinner("Searching jobs and calculating match scores..."):
         jobs = scraper.search_jobs(query=query, location=location, limit=limit)
 
@@ -353,16 +478,12 @@ def _search_and_store_matches(
 def _render_matched_jobs_section(
     sheets_repo: SheetsRepository | None,
     is_connected: bool,
-    auth_url: str,
 ) -> None:
-    st.subheader("Matched Job Listings")
+    st.subheader("Jobs")
     if not is_connected:
-        empty_df = pd.DataFrame(
-            columns=["title", "company", "location", "source", "match_pct", "missing_keywords", "link"]
-        )
+        empty_df = pd.DataFrame(columns=list(JOBS_DISPLAY_COLUMNS.values()))
         st.dataframe(empty_df, use_container_width=True, hide_index=True)
-        st.info("Grant Google access to load resume content and view matched jobs.")
-        st.link_button("Grant Google Docs + Sheets access", auth_url, use_container_width=True)
+        st.caption("Grant access above to load your resume and fetch matched jobs.")
         return
 
     matched_rows = st.session_state.get("matched_rows", [])
@@ -409,9 +530,10 @@ def _render_matched_jobs_section(
     start = (current_page - 1) * PAGE_SIZE
     end = start + PAGE_SIZE
     page_df = filtered_df.iloc[start:end].reset_index(drop=True)
+    display_page_df = _format_jobs_df_for_display(page_df)
 
     st.caption(f"Showing page {current_page} of {total_pages} ({len(filtered_df)} total matched jobs)")
-    st.dataframe(page_df, use_container_width=True, hide_index=True)
+    st.dataframe(display_page_df, use_container_width=True, hide_index=True)
 
     selection_options = list(range(len(page_df)))
     selected_row = st.selectbox(
@@ -458,14 +580,11 @@ def _render_matched_jobs_section(
 def _render_tracker_section(
     sheets_repo: SheetsRepository | None,
     is_connected: bool,
-    auth_url: str,
 ) -> None:
-    st.subheader("Application Tracker")
+    st.subheader("Tracker")
     if not is_connected:
-        empty_df = pd.DataFrame(columns=["date_added", "title", "company", "match_pct", "status", "method", "source"])
+        empty_df = pd.DataFrame(columns=list(TRACKER_DISPLAY_COLUMNS.values()))
         st.dataframe(empty_df, use_container_width=True, hide_index=True)
-        st.info("Grant Google access to connect or create your tracker sheet.")
-        st.link_button("Grant Google Docs + Sheets access", auth_url, use_container_width=True)
         return
 
     sheet_id = st.session_state.get("tracker_sheet_id", "")
@@ -484,7 +603,19 @@ def _render_tracker_section(
         return
 
     tracker_df = pd.DataFrame(records)
-    st.dataframe(tracker_df, use_container_width=True, hide_index=True)
+    st.dataframe(_format_tracker_df_for_display(tracker_df), use_container_width=True, hide_index=True)
+
+
+def _format_jobs_df_for_display(df: pd.DataFrame) -> pd.DataFrame:
+    display_df = df.rename(columns=JOBS_DISPLAY_COLUMNS)
+    ordered_columns = [name for name in JOBS_DISPLAY_COLUMNS.values() if name in display_df.columns]
+    return display_df[ordered_columns]
+
+
+def _format_tracker_df_for_display(df: pd.DataFrame) -> pd.DataFrame:
+    display_df = df.rename(columns=TRACKER_DISPLAY_COLUMNS)
+    ordered_columns = [name for name in TRACKER_DISPLAY_COLUMNS.values() if name in display_df.columns]
+    return display_df[ordered_columns]
 
 
 def _apply_result_filters(df: pd.DataFrame, remote_filter: str, location_sort: str) -> pd.DataFrame:

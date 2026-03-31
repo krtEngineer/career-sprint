@@ -3,3 +3,11 @@ toolbarMode = "minimal"
 
 [server]
 enableXsrfProtection = true
+
+[theme]
+base = "light"
+primaryColor = "#1e40af"
+backgroundColor = "#f4f7fc"
+secondaryBackgroundColor = "#e9eff9"
+textColor = "#0f172a"
+font = "sans serif"
