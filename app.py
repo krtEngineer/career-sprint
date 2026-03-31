@@ -5,7 +5,8 @@ from job_tracker.ui.dashboard import run_dashboard
 
 
 def main() -> None:
-    load_dotenv()
+    # Allow refreshed local .env values to override stale process env values.
+    load_dotenv(override=True)
     configure_logging()
     run_dashboard()
 

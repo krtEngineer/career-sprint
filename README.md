@@ -1,6 +1,6 @@
 # Job Tracker
 
-Track relevant jobs, score them against your resume, and manage application progress from a single local dashboard.
+Connect your Google account, pull resume content from Google Docs, rank jobs by fit, and track applications in Google Sheets from one dashboard.
 
 ## Vision
 
@@ -15,7 +15,7 @@ The project is intentionally designed for **local execution first** with clean, 
 
 - **Python 3.11+**
 - **Streamlit** for the dashboard UI
-- **Google Sheets API** (`gspread`, service-account auth) for persistence
+- **Google OAuth + Docs + Sheets APIs** for user-consented resume access and tracker persistence
 - **python-jobspy** for job scraping
 - **Gemini API (optional)** for semantic match scoring
 - **Logging module** for operational visibility
@@ -84,9 +84,13 @@ The project is intentionally designed for **local execution first** with clean, 
    cp .env.example .env
    ```
 
-4. Add your Google service account JSON path and sheet details in `.env`.
+4. Add Google OAuth app credentials in `.env` (client id, client secret, redirect URI).
 
-5. Run the app locally:
+5. In the UI:
+   - Authorize Google Docs + Sheets access
+   - Load resume from a Google Doc URL
+   - Connect or create a tracker Google Sheet
+6. Run the app locally:
 
    ```bash
    streamlit run app.py
@@ -95,11 +99,13 @@ The project is intentionally designed for **local execution first** with clean, 
 ## Environment & Secrets
 
 - Never commit `.env` or credential JSON files.
-- Keep all sensitive values in local env variables:
-  - `GOOGLE_SERVICE_ACCOUNT_FILE`
-  - `GOOGLE_SHEETS_SPREADSHEET_ID`
+- Keep app-level secrets in env vars or deployment secret managers:
+  - `GOOGLE_OAUTH_CLIENT_ID`
+  - `GOOGLE_OAUTH_CLIENT_SECRET`
+  - `GOOGLE_OAUTH_REDIRECT_URI`
   - `GOOGLE_SHEETS_WORKSHEET`
   - `GEMINI_API_KEY` (optional)
+- End-user sheet and resume identifiers are collected through the UI after Google consent.
 
 ## Dependency Management
 
@@ -117,4 +123,4 @@ The project is intentionally designed for **local execution first** with clean, 
 
 - Local-only workflow
 - No CI/CD and no containerization in this phase
-- Focus on modular architecture and maintainable baseline implementation
+- Focus on modular architecture, secure OAuth consent, and maintainable implementation

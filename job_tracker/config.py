@@ -8,8 +8,9 @@ class ConfigError(ValueError):
 
 @dataclass(frozen=True)
 class AppConfig:
-    google_service_account_file: str
-    google_sheet_id: str
+    google_oauth_client_id: str
+    google_oauth_client_secret: str
+    google_oauth_redirect_uri: str
     google_worksheet_name: str
     gemini_api_key: str
     default_query: str
@@ -19,14 +20,17 @@ class AppConfig:
 
 
 def load_config() -> AppConfig:
-    sheet_id = os.getenv("GOOGLE_SHEETS_SPREADSHEET_ID", "").strip()
+    oauth_client_id = os.getenv("GOOGLE_OAUTH_CLIENT_ID", "").strip()
+    oauth_client_secret = os.getenv("GOOGLE_OAUTH_CLIENT_SECRET", "").strip()
+    oauth_redirect_uri = os.getenv("GOOGLE_OAUTH_REDIRECT_URI", "").strip()
     worksheet = os.getenv("GOOGLE_SHEETS_WORKSHEET", "job_tracker").strip()
-    service_account_file = os.getenv("GOOGLE_SERVICE_ACCOUNT_FILE", "").strip()
 
-    if not service_account_file:
-        raise ConfigError("GOOGLE_SERVICE_ACCOUNT_FILE is required.")
-    if not sheet_id:
-        raise ConfigError("GOOGLE_SHEETS_SPREADSHEET_ID is required.")
+    if not oauth_client_id:
+        raise ConfigError("GOOGLE_OAUTH_CLIENT_ID is required.")
+    if not oauth_client_secret:
+        raise ConfigError("GOOGLE_OAUTH_CLIENT_SECRET is required.")
+    if not oauth_redirect_uri:
+        raise ConfigError("GOOGLE_OAUTH_REDIRECT_URI is required.")
     if not worksheet:
         raise ConfigError("GOOGLE_SHEETS_WORKSHEET is required.")
 
@@ -39,8 +43,9 @@ def load_config() -> AppConfig:
         raise ConfigError("JOB_SEARCH_LIMIT must be >= 1.")
 
     return AppConfig(
-        google_service_account_file=service_account_file,
-        google_sheet_id=sheet_id,
+        google_oauth_client_id=oauth_client_id,
+        google_oauth_client_secret=oauth_client_secret,
+        google_oauth_redirect_uri=oauth_redirect_uri,
         google_worksheet_name=worksheet,
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
         default_query=os.getenv("JOB_SEARCH_QUERY", "Machine Learning Engineer").strip(),
