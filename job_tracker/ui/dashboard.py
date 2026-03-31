@@ -105,7 +105,6 @@ def run_dashboard() -> None:
         f"🔒 Google Docs access loads your resume, and Sheets access lets you track selected jobs. [Grant Access]({auth_url})."
     )
     _render_selected_file_controls(is_connected=bool(credentials))
-    _render_integration_setup_guide(is_connected=bool(credentials))
 
     active_view = _resolve_active_view()
     _render_view_switcher(active_view)
@@ -261,6 +260,26 @@ def _apply_minimal_streamlit_chrome() -> None:
         [data-testid="stMarkdownContainer"] a {
             color: #1d4ed8;
         }
+        @media (max-width: 1024px) {
+            .block-container {
+                display: none !important;
+            }
+            .stApp::before {
+                content: "Desktop view only. Please open this app on a desktop or laptop browser.";
+                position: fixed;
+                inset: 0;
+                z-index: 9999;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                text-align: center;
+                padding: 2rem;
+                background: #f4f7fc;
+                color: #0f172a;
+                font-size: 1.1rem;
+                font-weight: 600;
+            }
+        }
         </style>
         """,
         unsafe_allow_html=True,
@@ -325,16 +344,23 @@ def _format_last_run(last_run: str) -> str:
 
 
 def _render_selected_file_controls(is_connected: bool) -> None:
+    label_doc, label_sheet, label_action = st.columns([2.2, 2.2, 1.2])
+    label_doc.caption("Resume Google Doc URL or id")
+    label_sheet.caption("Tracker Google Sheet URL or id")
+    label_action.caption(" ")
+
     col_doc, col_sheet, col_action = st.columns([2.2, 2.2, 1.2])
     doc_input = col_doc.text_input(
         "Resume Google Doc URL or id",
         value=st.session_state.get("resume_doc_input", ""),
         key="resume_doc_input",
+        label_visibility="collapsed",
     )
     sheet_input = col_sheet.text_input(
         "Tracker Google Sheet URL or id",
         value=st.session_state.get("sheet_input", ""),
         key="sheet_input",
+        label_visibility="collapsed",
     )
     save_label = "Save selected files" if is_connected else "Set files for access"
     save_clicked = col_action.button(save_label, use_container_width=True)
@@ -357,25 +383,6 @@ def _render_selected_file_controls(is_connected: bool) -> None:
         st.caption(f"Using Resume Doc ID `{selected_doc_id}` and Tracker Sheet ID `{selected_sheet_id}`.")
     else:
         st.caption("Select one specific Resume Doc and one specific Tracker Sheet, then grant access.")
-
-
-def _render_integration_setup_guide(is_connected: bool) -> None:
-    has_doc = bool(st.session_state.get("selected_resume_doc_id", ""))
-    has_sheet = bool(st.session_state.get("selected_tracker_sheet_id", ""))
-
-    status_doc = "✅" if has_doc else "⬜"
-    status_sheet = "✅" if has_sheet else "⬜"
-    status_access = "✅" if is_connected else "⬜"
-
-    st.markdown(
-        (
-            "**Integration Setup**\n\n"
-            f"{status_doc} 1. Set one Resume Google Doc URL/id.\n\n"
-            f"{status_sheet} 2. Set one Tracker Google Sheet URL/id.\n\n"
-            f"{status_access} 3. Click **Grant Access** and approve Docs + Sheets permissions.\n\n"
-            "4. Go to **Jobs** and click **Load resume from selected Doc**, then **Find matched jobs**."
-        )
-    )
 
 
 def _build_google_connect_link(oauth_config: GoogleOAuthConfig) -> str:
